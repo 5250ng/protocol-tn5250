@@ -44,8 +44,9 @@ void ProtocolHandler::setState(ConnectionState newState) {
 }
 
 void ProtocolHandler::onSocketConnected() {
+    const auto generation = m_connectionGeneration;
     setState(ConnectionState::Negotiating);
-    performHandshake();
+    if (generation == m_connectionGeneration) performHandshake();
 }
 
 void ProtocolHandler::onBytesReceived(const std::vector<uint8_t> &data) {
@@ -53,6 +54,18 @@ void ProtocolHandler::onBytesReceived(const std::vector<uint8_t> &data) {
 }
 
 void ProtocolHandler::onSocketDisconnected() {
+    ++m_connectionGeneration;
+    m_serverSeed.clear();
+    m_receiveBuffer.clear();
+    m_recordBuffer.clear();
+    m_subnegotiationBuffer.clear();
+    m_handshakeBuffer.clear();
+    m_inSubnegotiation = false;
+    m_currentSubnegotiation = TelnetOption::TRANSMIT_BINARY;
+    m_handshakeComplete = false;
+    m_binaryNegotiated = false;
+    m_eorNegotiated = false;
+    m_terminalTypeSent = false;
     setState(ConnectionState::Disconnected);
     if (m_callbacks.onDisconnected) m_callbacks.onDisconnected();
 }
@@ -64,6 +77,8 @@ std::vector<uint8_t> ProtocolHandler::heartbeatPayload() const {
 // --- Telnet processing ---
 
 void ProtocolHandler::processTelnetData(const std::vector<uint8_t> &data) {
+    // Callbacks can disconnect synchronously, invalidating the receive buffer.
+    const auto generation = m_connectionGeneration;
     m_receiveBuffer.insert(m_receiveBuffer.end(), data.begin(), data.end());
 
     std::vector<uint8_t> processed;
@@ -113,6 +128,7 @@ void ProtocolHandler::processTelnetData(const std::vector<uint8_t> &data) {
                     std::snprintf(msg, sizeof(msg),
                                   "TN5250: unescaped 0xFF followed by 0x%02X, treating it as data", next);
                     m_callbacks.onLog(msg);
+                    if (generation != m_connectionGeneration) return;
                 }
                 appendData(0xFF);
                 i += 1;
@@ -123,6 +139,7 @@ void ProtocolHandler::processTelnetData(const std::vector<uint8_t> &data) {
                 if (next == static_cast<uint8_t>(TelnetCommand::SE)) {
                     if (m_inSubnegotiation) {
                         handleSubnegotiation(m_currentSubnegotiation, m_subnegotiationBuffer);
+                        if (generation != m_connectionGeneration) return;
                         m_subnegotiationBuffer.clear();
                         m_inSubnegotiation = false;
                     }
@@ -132,6 +149,7 @@ void ProtocolHandler::processTelnetData(const std::vector<uint8_t> &data) {
                         processed.clear();
                     }
                     flushRecord();
+                    if (generation != m_connectionGeneration) return;
                 }
                 // Other standalone commands silently consumed
                 i += 2;
@@ -142,6 +160,7 @@ void ProtocolHandler::processTelnetData(const std::vector<uint8_t> &data) {
             uint8_t cmd = next;
             uint8_t opt = m_receiveBuffer[i + 2];
             handleTelnetCommand(cmd, opt);
+            if (generation != m_connectionGeneration) return;
             i += 3;
         } else if (m_inSubnegotiation) {
             m_subnegotiationBuffer.push_back(byte);
@@ -169,10 +188,13 @@ void ProtocolHandler::processTelnetData(const std::vector<uint8_t> &data) {
 void ProtocolHandler::flushRecord() {
     if (m_recordBuffer.empty()) return;
     std::vector<uint8_t> record = repairGdsRecordLength(m_recordBuffer);
-    if (record != m_recordBuffer && m_callbacks.onLog) {
-        m_callbacks.onLog("TN5250: GDS record length does not match IAC EOR, using the EOR boundary");
-    }
+    const bool repaired = record != m_recordBuffer;
     m_recordBuffer.clear();
+    if (repaired && m_callbacks.onLog) {
+        const auto generation = m_connectionGeneration;
+        m_callbacks.onLog("TN5250: GDS record length does not match IAC EOR, using the EOR boundary");
+        if (generation != m_connectionGeneration) return;
+    }
     if (m_callbacks.onDataReceived) m_callbacks.onDataReceived(record);
 }
 
@@ -218,14 +240,17 @@ void ProtocolHandler::handleTelnetCommand(uint8_t cmd, uint8_t opt) {
     TelnetCommand command = static_cast<TelnetCommand>(cmd);
     TelnetOption option = static_cast<TelnetOption>(opt);
 
+    const auto generation = m_connectionGeneration;
     switch (command) {
     case TelnetCommand::WILL:
         if (option == TelnetOption::TRANSMIT_BINARY) {
             sendTelnetCommand(TelnetCommand::DO, TelnetOption::TRANSMIT_BINARY);
+            if (generation != m_connectionGeneration) return;
             m_binaryNegotiated = true;
             checkHandshakeComplete();
         } else if (option == TelnetOption::END_OF_RECORD) {
             sendTelnetCommand(TelnetCommand::DO, TelnetOption::END_OF_RECORD);
+            if (generation != m_connectionGeneration) return;
             m_eorNegotiated = true;
             checkHandshakeComplete();
         } else if (option == TelnetOption::ECHO) {
@@ -245,10 +270,12 @@ void ProtocolHandler::handleTelnetCommand(uint8_t cmd, uint8_t opt) {
             sendTelnetCommand(TelnetCommand::WONT, TelnetOption::TIMING_MARK);
         } else if (option == TelnetOption::TRANSMIT_BINARY) {
             sendTelnetCommand(TelnetCommand::WILL, TelnetOption::TRANSMIT_BINARY);
+            if (generation != m_connectionGeneration) return;
             m_binaryNegotiated = true;
             checkHandshakeComplete();
         } else if (option == TelnetOption::END_OF_RECORD) {
             sendTelnetCommand(TelnetCommand::WILL, TelnetOption::END_OF_RECORD);
+            if (generation != m_connectionGeneration) return;
             m_eorNegotiated = true;
             checkHandshakeComplete();
         } else if (option == TelnetOption::TERMINAL_TYPE) {
@@ -375,10 +402,13 @@ void ProtocolHandler::sendRawData(const std::vector<uint8_t> &data) {
 // --- Handshake ---
 
 void ProtocolHandler::performHandshake() {
-    sendTelnetCommand(TelnetCommand::DO, TelnetOption::TRANSMIT_BINARY);
-    sendTelnetCommand(TelnetCommand::WILL, TelnetOption::TRANSMIT_BINARY);
-    sendTelnetCommand(TelnetCommand::DO, TelnetOption::END_OF_RECORD);
-    sendTelnetCommand(TelnetCommand::WILL, TelnetOption::END_OF_RECORD);
+    const auto generation = m_connectionGeneration;
+    for (auto option : {TelnetOption::TRANSMIT_BINARY, TelnetOption::END_OF_RECORD}) {
+        sendTelnetCommand(TelnetCommand::DO, option);
+        if (generation != m_connectionGeneration) return;
+        sendTelnetCommand(TelnetCommand::WILL, option);
+        if (generation != m_connectionGeneration) return;
+    }
 }
 
 void ProtocolHandler::sendDeviceName() {
@@ -391,7 +421,9 @@ void ProtocolHandler::sendDeviceName() {
     negotiation.push_back(static_cast<uint8_t>(TelnetCommand::IAC));
     negotiation.push_back(static_cast<uint8_t>(TelnetCommand::SE));
 
+    const auto generation = m_connectionGeneration;
     if (m_callbacks.onSendBytes) m_callbacks.onSendBytes(negotiation);
+    if (generation != m_connectionGeneration) return;
     m_terminalTypeSent = true;
 
     if (!m_binaryNegotiated) m_binaryNegotiated = true;
@@ -486,11 +518,15 @@ void ProtocolHandler::checkHandshakeComplete() {
         }
         if (shouldComplete) {
             m_handshakeComplete = true;
+            const auto generation = m_connectionGeneration;
             setState(ConnectionState::Connected);
+            if (generation != m_connectionGeneration) return;
             if (m_callbacks.onConnected) m_callbacks.onConnected();
+            if (generation != m_connectionGeneration) return;
             if (!m_handshakeBuffer.empty()) {
-                if (m_callbacks.onDataReceived) m_callbacks.onDataReceived(m_handshakeBuffer);
-                m_handshakeBuffer.clear();
+                std::vector<uint8_t> pending;
+                pending.swap(m_handshakeBuffer);
+                if (m_callbacks.onDataReceived) m_callbacks.onDataReceived(pending);
             }
         }
     }

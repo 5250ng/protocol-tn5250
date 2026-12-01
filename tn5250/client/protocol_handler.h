@@ -92,6 +92,7 @@ class ProtocolHandler {
     Config m_config;
     Callbacks m_callbacks;
     ConnectionState m_state;
+    uint64_t m_connectionGeneration = 0;
 
     std::vector<uint8_t> m_serverSeed;
     std::vector<uint8_t> m_receiveBuffer;
