@@ -99,12 +99,69 @@ void testNopBetweenRecordsIsCommand() {
     std::printf("PASS: testNopBetweenRecordsIsCommand\n");
 }
 
+void testReconnectResetsHandshakeAndPendingRecord() {
+    unsigned connected = 0;
+    std::vector<std::vector<uint8_t>> received;
+    ProtocolHandler::Callbacks callbacks;
+    callbacks.onConnected = [&] { ++connected; };
+    callbacks.onDataReceived = [&](const std::vector<uint8_t> &data) {
+        received.push_back(data);
+    };
+    ProtocolHandler handler(ProtocolHandler::Config{}, callbacks);
+
+    const auto completeHandshake = [&] {
+        handler.onSocketConnected();
+        handler.onBytesReceived(fromHex("FFFB00FFFB19FFFA1801FFF0"));
+        assert(handler.state() == ProtocolHandler::ConnectionState::Connected);
+        assert(handler.isHandshakeComplete());
+    };
+
+    completeHandshake();
+    handler.onBytesReceived(fromHex("000B12A000000400000341FF"));
+    assert(received.empty());
+    handler.onSocketDisconnected();
+    assert(handler.state() == ProtocolHandler::ConnectionState::Disconnected);
+    assert(!handler.isHandshakeComplete());
+
+    completeHandshake();
+    assert(connected == 2);
+    handler.onBytesReceived(fromHex("000B12A000000400000342FFEF"));
+    assert(received.size() == 1);
+    assert(received[0] == fromHex("000B12A000000400000342"));
+}
+
+void testDisconnectFromDataCallbackDropsRemainder() {
+    using State = ProtocolHandler::ConnectionState;
+    ProtocolHandler *current = nullptr;
+    int records = 0;
+    ProtocolHandler::Callbacks callbacks;
+    callbacks.onDataReceived = [&](const std::vector<uint8_t> &) {
+        if (++records == 1) current->onSocketDisconnected();
+    };
+    ProtocolHandler handler(ProtocolHandler::Config{}, callbacks);
+    current = &handler;
+
+    handler.onSocketConnected();
+    handler.onBytesReceived(fromHex("FFFB00FFFB19FFFA1801FFF0"));
+    handler.onBytesReceived(fromHex("000B12A000000400000341FFEF000B12A000000400000342FFEF"));
+    assert(records == 1);
+    assert(handler.state() == State::Disconnected);
+
+    handler.onSocketConnected();
+    handler.onBytesReceived(fromHex("FFFB00FFFB19FFFA1801FFF0"));
+    handler.onBytesReceived(fromHex("000B12A000000400000343FFEF"));
+    assert(records == 2);
+    assert(handler.state() == State::Connected);
+}
+
 int main() {
     testUnescapedIacBeforeDataByteIsData();
     testUnescapedIacInsideRecordIsData();
     testRecordsDeliveredAtEor();
     testGdsLengthRepairedAtEor();
     testNopBetweenRecordsIsCommand();
+    testReconnectResetsHandshakeAndPendingRecord();
+    testDisconnectFromDataCallbackDropsRemainder();
     std::printf("All protocol handler tests passed.\n");
     return 0;
 }
