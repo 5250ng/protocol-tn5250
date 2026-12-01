@@ -96,6 +96,30 @@ void testMarshalUnmarshalRoundTripWithCommand() {
     std::printf("PASS: testMarshalUnmarshalRoundTripWithCommand\n");
 }
 
+void testUnmarshalReplacesCommands() {
+    const std::vector<uint8_t> withCommand = {
+        0x00, 0x0C, 0x12, 0xA0, 0x00, 0x00, 0x04, 0x00, 0x00, 0x03,
+        0x04, command::CommandCode::TN5250_COMMAND_CLEAR_UNIT
+    };
+    const std::vector<uint8_t> withoutCommand = {
+        0x00, 0x0A, 0x12, 0xA0, 0x00, 0x00, 0x04, 0x00, 0x00, 0x03
+    };
+
+    Message parsed;
+    assert(parsed.unmarshal(withCommand) == withCommand.size());
+    assert(parsed.commands.size() == 1);
+
+    auto incomplete = withCommand;
+    incomplete.push_back(0x04);
+    assert(parsed.unmarshal(incomplete) == 0);
+    assert(parsed.marshal() == withCommand);
+
+    assert(parsed.unmarshal(withoutCommand) == withoutCommand.size());
+    assert(parsed.commands.empty());
+    assert(parsed.marshal() == withoutCommand);
+    std::printf("PASS: testUnmarshalReplacesCommands\n");
+}
+
 void testUnmarshalReadMdtFieldsCommand() {
     command::Command parsed;
     std::string err;
@@ -119,6 +143,7 @@ int main() {
     testMessageAcceptsWireVariableHeader();
     testMarshalProducesSelfDescribingLength();
     testMarshalUnmarshalRoundTripWithCommand();
+    testUnmarshalReplacesCommands();
     testUnmarshalReadMdtFieldsCommand();
     std::printf("All Message tests passed.\n");
     return 0;

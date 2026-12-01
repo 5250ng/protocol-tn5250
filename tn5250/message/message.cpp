@@ -16,6 +16,8 @@
 
 #include "message.h"
 
+#include <utility>
+
 namespace tn5250::message {
 
 /**
@@ -27,8 +29,9 @@ namespace tn5250::message {
  * @return true on success, false otherwise.
  */
 uint32_t Message::unmarshal(const std::vector<uint8_t> &buffer, std::string *error) {
+    Message parsed;
     // Unmarshal the fixed header
-    uint32_t read_bytes = header.unmarshal(buffer, error);
+    uint32_t read_bytes = parsed.header.unmarshal(buffer, error);
     if (read_bytes == 0) {
         return 0;
     }
@@ -42,26 +45,26 @@ uint32_t Message::unmarshal(const std::vector<uint8_t> &buffer, std::string *err
     }
 
     // The variable-header length includes its own length byte.
-    variableLength = static_cast<uint8_t>(buffer[read_bytes]);
+    parsed.variableLength = static_cast<uint8_t>(buffer[read_bytes]);
     read_bytes++;
 
-    if (variableLength < 4) {
+    if (parsed.variableLength < 4) {
         if (error)
             *error = "5250Message: variable header too short";
         return 0;
     }
 
     // Verify we have enough bytes for variable header
-    const size_t needed = static_cast<size_t>(read_bytes) + variableLength - 1;
+    const size_t needed = static_cast<size_t>(read_bytes) + parsed.variableLength - 1;
     if (buffer.size() < needed) {
         if (error)
             *error = "5250Message: buffer too short for variable header";
         return 0;
     }
 
-    snaFlags = static_cast<uint8_t>(buffer[read_bytes++]);
-    variableReserved = static_cast<uint8_t>(buffer[read_bytes++]);
-    opcode = OperationCode(static_cast<uint8_t>(buffer[read_bytes++]));
+    parsed.snaFlags = static_cast<uint8_t>(buffer[read_bytes++]);
+    parsed.variableReserved = static_cast<uint8_t>(buffer[read_bytes++]);
+    parsed.opcode = OperationCode(static_cast<uint8_t>(buffer[read_bytes++]));
 
     // Skip any extension bytes in a variable header longer than the standard
     // four-byte layout before parsing the command payload.
@@ -86,9 +89,10 @@ uint32_t Message::unmarshal(const std::vector<uint8_t> &buffer, std::string *err
             }
             return 0;
         }
-        commands.push_back(c);
+        parsed.commands.push_back(std::move(c));
     }
 
+    *this = std::move(parsed);
     return read_bytes;
 }
 
