@@ -193,6 +193,10 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                     }
                     if (cc == CC_READ_SCREEN || cc == CC_READ_SCREEN_EXT_ATTR ||
                         cc == CC_READ_SCREEN_TO_PRINT || cc == CC_READ_SCREEN_TO_PRINT_EXT_ATTR) {
+                        if (!display.empty() && m_callbacks.onRawScreenData) {
+                            m_callbacks.onRawScreenData(display);
+                            display.clear();
+                        }
                         bool includeAttrs = (cc == CC_READ_SCREEN_EXT_ATTR ||
                                              cc == CC_READ_SCREEN_TO_PRINT_EXT_ATTR);
                         if (m_callbacks.onReadScreen) m_callbacks.onReadScreen(includeAttrs);

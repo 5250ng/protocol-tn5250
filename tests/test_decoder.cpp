@@ -517,6 +517,26 @@ void testWriteExtendedAttributeOperandsStayInDisplayData() {
     std::printf("PASS: testWriteExtendedAttributeOperandsStayInDisplayData\n");
 }
 
+void testReadScreenWithExtendedAttributesSeesEarlierWrites() {
+    std::vector<uint8_t> display;
+    int reads = 0;
+    DecoderCallbacks cb;
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) {
+        display.insert(display.end(), data.begin(), data.end());
+    };
+    cb.onReadScreen = [&](bool extended) {
+        assert(extended);
+        ++reads;
+        assert((display == std::vector<uint8_t>{0x12, 0x03, 0x88, 0xC1}));
+    };
+    Decoder decoder(cb);
+    auto payload = makeWTDPayload({0x12, 0x03, 0x88, 0xC1});
+    payload.insert(payload.end(), {0x04, 0x64});
+    decoder.parseData(makeGDS(0x02, payload));
+    assert(reads == 1);
+    std::printf("PASS: testReadScreenWithExtendedAttributesSeesEarlierWrites\n");
+}
+
 int main() {
     testReset();
     testCommandWithData();
@@ -528,6 +548,7 @@ int main() {
     testEraseToAddressOperandsStayInDisplayData();
     testOutputStartFieldLeavesFollowingCommand();
     testWriteExtendedAttributeOperandsStayInDisplayData();
+    testReadScreenWithExtendedAttributesSeesEarlierWrites();
     testWsfLengthPrefixHonoursEmbeddedEsc();
     testUnknownEscCommandDoesNotLeakIntoRawData();
     testStrayBytesAreNotEmittedAsRawScreenData();
