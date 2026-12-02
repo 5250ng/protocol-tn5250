@@ -57,6 +57,7 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
         const uint8_t r3 = rec[3];
         if (!(r2 == GDS_RECORD_TYPE_HI && r3 == GDS_RECORD_TYPE_LO)) {
             if (m_callbacks.onRawScreenData) m_callbacks.onRawScreenData(rec);
+            if (m_callbacks.onRecordComplete) m_callbacks.onRecordComplete();
             continue;
         }
 
@@ -90,22 +91,15 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
         }
         if (opcode == GDS_OPCODE_INVITE) {
             if (m_callbacks.onInvite) m_callbacks.onInvite();
-            continue;
-        }
-        if (opcode == GDS_OPCODE_CANCEL_INVITE) {
+        } else if (opcode == GDS_OPCODE_CANCEL_INVITE) {
             if (m_callbacks.onCancelInvite) m_callbacks.onCancelInvite();
-            continue;
-        }
-        if (opcode == GDS_OPCODE_MSG_LIGHT_ON) {
+        } else if (opcode == GDS_OPCODE_MSG_LIGHT_ON) {
             if (m_callbacks.onMessageLightOn) m_callbacks.onMessageLightOn();
-            continue;
-        }
-        if (opcode == GDS_OPCODE_MSG_LIGHT_OFF) {
+        } else if (opcode == GDS_OPCODE_MSG_LIGHT_OFF) {
             if (m_callbacks.onMessageLightOff) m_callbacks.onMessageLightOff();
-            continue;
-        }
-
-        if (opcode == GDS_OPCODE_OUTPUT_ONLY || opcode == GDS_OPCODE_PUT_GET || opcode == GDS_OPCODE_RESTORE || opcode == GDS_OPCODE_SAVE_SCREEN || opcode == GDS_OPCODE_READ_SCREEN) {
+        } else if (opcode == GDS_OPCODE_OUTPUT_ONLY || opcode == GDS_OPCODE_PUT_GET ||
+                   opcode == GDS_OPCODE_RESTORE || opcode == GDS_OPCODE_SAVE_SCREEN ||
+                   opcode == GDS_OPCODE_READ_SCREEN) {
             bool needsRecordCompletion = true;
             for (int i = 0; i < static_cast<int>(payload.size());) {
                 uint8_t ch = payload[i];
@@ -447,8 +441,8 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
             // no complete write and from commands following the last write.
             if (needsRecordCompletion && m_callbacks.onRawScreenData)
                 m_callbacks.onRawScreenData({});
-            continue;
         }
+        if (m_callbacks.onRecordComplete) m_callbacks.onRecordComplete();
     }
 }
 

@@ -225,6 +225,7 @@ void testChainedWtdCallbacksPreserveOrder() {
         std::snprintf(event, sizeof(event), "data:%02x", data.front());
         events.emplace_back(event);
     };
+    cb.onRecordComplete = [&]() { events.emplace_back("record complete"); };
     Decoder decoder(cb);
     auto payload = makeWTDPayload({0xC1});
     payload[2] = 0x20; // Lock.
@@ -233,7 +234,9 @@ void testChainedWtdCallbacksPreserveOrder() {
     payload.insert(payload.end(), nextWrite.begin(), nextWrite.end());
     decoder.parseData(makeGDS(0x02, payload));
 
-    const std::vector<std::string> expected = {"cc:20/00", "data:c1", "cc:80/00", "data:c2"};
+    const std::vector<std::string> expected = {
+        "cc:20/00", "data:c1", "cc:80/00", "data:c2", "record complete",
+    };
     assert(events == expected);
     std::printf("PASS: testChainedWtdCallbacksPreserveOrder\n");
 }
@@ -267,18 +270,22 @@ void testTrailingClearPreservesRecordCompletion() {
     DecoderCallbacks cb;
     cb.onClearScreen = [&]() { events.emplace_back("clear"); };
     cb.onRawScreenData = [&](const std::vector<uint8_t> &data) {
-        events.emplace_back(data.empty() ? "record complete" : "display");
+        events.emplace_back(data.empty() ? "empty update" : "display");
     };
+    cb.onRecordComplete = [&]() { events.emplace_back("record complete"); };
     Decoder decoder(cb);
     auto payload = makeWTDPayload({0xC1});
     const auto clear = makeClearUnitPayload();
     payload.insert(payload.end(), clear.begin(), clear.end());
-    decoder.parseData(makeGDS(0x02, payload));
-    assert((events == std::vector<std::string>{"display", "clear", "record complete"}));
-
-    events.clear();
-    decoder.parseData(makeGDS(0x02, clear));
-    assert((events == std::vector<std::string>{"clear", "record complete"}));
+    auto records = makeGDS(0x02, payload);
+    const auto clearRecord = makeGDS(0x02, clear);
+    records.insert(records.end(), clearRecord.begin(), clearRecord.end());
+    decoder.parseData(records);
+    const std::vector<std::string> expected = {
+        "display", "clear", "empty update", "record complete",
+        "clear", "empty update", "record complete",
+    };
+    assert(events == expected);
     std::printf("PASS: testTrailingClearPreservesRecordCompletion\n");
 }
 
