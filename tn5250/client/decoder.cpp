@@ -17,6 +17,7 @@
 #include "decoder.h"
 #include "tn5250/erase_to_address.h"
 #include "tn5250/start_field.h"
+#include "tn5250/write_display_structured_field.h"
 #include "tn5250/protocol_constants.h"
 
 #include <algorithm>
@@ -306,14 +307,17 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                                 continue;
                             }
                             if (ob == ORDER_WDSF) {
-                                if (j + 2 < static_cast<int>(payload.size())) {
-                                    int wdsfLen = (static_cast<int>(payload[j + 1]) << 8) | static_cast<int>(payload[j + 2]);
-                                    if (wdsfLen < 2) wdsfLen = 2;
-                                    j += 1 + wdsfLen;
-                                    if (j > static_cast<int>(payload.size())) j = payload.size();
-                                } else {
+                                const auto size = writeDisplayStructuredFieldOrderSize(payload.data() + j,
+                                                                                      payload.size() - j);
+                                if (size == 0) {
+                                    if (m_callbacks.onParseError)
+                                        m_callbacks.onParseError("TN5250: invalid Write to Display Structured Field length");
                                     j = payload.size();
+                                    break;
                                 }
+                                const int end = j + static_cast<int>(size);
+                                display.insert(display.end(), payload.begin() + j, payload.begin() + end);
+                                j = end;
                                 continue;
                             }
                             if (ob == STRPCCMD_TRIGGER &&
