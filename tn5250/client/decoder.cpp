@@ -15,6 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "decoder.h"
+#include "tn5250/erase_to_address.h"
 #include "tn5250/protocol_constants.h"
 
 #include <algorithm>
@@ -242,10 +243,23 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                                 display.insert(display.end(), payload.begin() + j, payload.begin() + j + n);
                                 j += n; continue;
                             }
-                            if (ob == ORDER_RA || ob == ORDER_EA) {
+                            if (ob == ORDER_RA) {
                                 int n = std::min(4, static_cast<int>(payload.size()) - j);
                                 display.insert(display.end(), payload.begin() + j, payload.begin() + j + n);
                                 j += n; continue;
+                            }
+                            if (ob == ORDER_EA) {
+                                const auto size = eraseToAddressOrderSize(payload.data() + j, payload.size() - j);
+                                if (size == 0) {
+                                    if (m_callbacks.onParseError)
+                                        m_callbacks.onParseError("TN5250: invalid Erase to Address length");
+                                    j = payload.size();
+                                    break;
+                                }
+                                const int end = j + static_cast<int>(size);
+                                display.insert(display.end(), payload.begin() + j, payload.begin() + end);
+                                j = end;
+                                continue;
                             }
                             if (ob == ORDER_TD) {
                                 if (j + 1 < static_cast<int>(payload.size())) {
