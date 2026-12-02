@@ -403,6 +403,29 @@ void testStrpccmdTruncatedSignatureIsSafe() {
     std::printf("PASS: testStrpccmdTruncatedSignatureIsSafe\n");
 }
 
+void testEraseToAddressOperandsStayInDisplayData() {
+    std::vector<uint8_t> display;
+    int sohCount = 0;
+    DecoderCallbacks cb;
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) { display = data; };
+    cb.onSoh = [&](uint8_t, uint8_t, uint8_t, uint8_t) { ++sohCount; };
+    Decoder decoder(cb);
+
+    const std::vector<std::vector<uint8_t>> attributes = {
+        {0xFF}, {0x00, 0x01}, {0x00, 0x01, 0x03}, {0x00, 0x01, 0x02, 0x03}
+    };
+    for (const auto &types : attributes) {
+        std::vector<uint8_t> expected = {0x03, 0x01, 0x02, static_cast<uint8_t>(1 + types.size())};
+        expected.insert(expected.end(), types.begin(), types.end());
+        expected.push_back(0xE8); // Y following the erase order
+        display.clear();
+        decoder.parseData(makeGDS(0x02, makeWTDPayload(expected)));
+        assert(display == expected);
+        assert(sohCount == 0);
+    }
+    std::printf("PASS: testEraseToAddressOperandsStayInDisplayData\n");
+}
+
 int main() {
     testReset();
     testCommandWithData();
@@ -410,6 +433,7 @@ int main() {
     testInvalidVarLen();
     testStateTransitions();
     testMultipleCommands();
+    testEraseToAddressOperandsStayInDisplayData();
     testWsfLengthPrefixHonoursEmbeddedEsc();
     testUnknownEscCommandDoesNotLeakIntoRawData();
     testStrayBytesAreNotEmittedAsRawScreenData();
