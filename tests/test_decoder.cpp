@@ -426,6 +426,22 @@ void testEraseToAddressOperandsStayInDisplayData() {
     std::printf("PASS: testEraseToAddressOperandsStayInDisplayData\n");
 }
 
+void testOutputStartFieldLeavesFollowingCommand() {
+    std::vector<uint8_t> display;
+    int clearCount = 0;
+    DecoderCallbacks cb;
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) { display = data; };
+    cb.onClearScreen = [&]() { ++clearCount; };
+    Decoder decoder(cb);
+    const std::vector<uint8_t> expected = {0x1D, 0x20, 0x00, 0x03, 0xC1, 0xC2, 0xC3};
+    auto payload = makeWTDPayload(expected);
+    payload.insert(payload.end(), {0x04, 0x40}); // Clear Unit after WTD
+    decoder.parseData(makeGDS(0x02, payload));
+    assert(display == expected);
+    assert(clearCount == 1);
+    std::printf("PASS: testOutputStartFieldLeavesFollowingCommand\n");
+}
+
 int main() {
     testReset();
     testCommandWithData();
@@ -434,6 +450,7 @@ int main() {
     testStateTransitions();
     testMultipleCommands();
     testEraseToAddressOperandsStayInDisplayData();
+    testOutputStartFieldLeavesFollowingCommand();
     testWsfLengthPrefixHonoursEmbeddedEsc();
     testUnknownEscCommandDoesNotLeakIntoRawData();
     testStrayBytesAreNotEmittedAsRawScreenData();

@@ -69,10 +69,24 @@ void testSfFieldLengthTruncatedStopsAtBufferEnd() {
     std::printf("PASS: testSfFieldLengthTruncatedStopsAtBufferEnd\n");
 }
 
+void testOutputSfWithoutFormatWordRoundTrips() {
+    const std::vector<uint8_t> field = {0x1D, 0x20, 0x00, 0x05, 0xC1, 0xC2};
+    auto stream = field;
+    stream.insert(stream.end(), {0x11, 0x02, 0x01, 0xE6}); // SBA and W
+    OrderSfStartField sf;
+    assert(sf.unmarshal(stream) == field.size());
+    assert(!sf.hasFormatWord);
+    assert(sf.controlWords.empty());
+    assert(sf.length == 5);
+    assert(sf.marshal() == field);
+    std::printf("PASS: testOutputSfWithoutFormatWordRoundTrips\n");
+}
+
 int main() {
     testSfFieldLengthUnder256();
     testSfFieldLengthOver255ReadsDeclaredCount();
     testSfFieldLengthTruncatedStopsAtBufferEnd();
+    testOutputSfWithoutFormatWordRoundTrips();
     std::printf("All SF Order tests passed.\n");
     return 0;
 }

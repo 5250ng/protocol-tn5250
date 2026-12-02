@@ -16,6 +16,7 @@
 
 #include "decoder.h"
 #include "tn5250/erase_to_address.h"
+#include "tn5250/start_field.h"
 #include "tn5250/protocol_constants.h"
 
 #include <algorithm>
@@ -336,24 +337,17 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                                 continue;
                             }
                             if (ob == ORDER_SF) {
-                                // SF order: 0x1D [FFW1] [FFW2] [FCW pairs...] [attr] [len_hi] [len_lo]
-                                // The 2-byte length specifies the field size on screen,
-                                // NOT a count of trailing data bytes in the stream.
-                                int k = j + 1;
-                                if (k + 1 < static_cast<int>(payload.size())) k += 2; // FFW1+FFW2
-                                else { k = payload.size(); }
-                                while (k + 1 < static_cast<int>(payload.size()) &&
-                                       (payload[k] & 0xE0) != 0x20) {
-                                    k += 2; // skip FCW pairs
+                                const auto field = readStartFieldHeader(payload.data() + j, payload.size() - j);
+                                if (!field) {
+                                    if (m_callbacks.onParseError)
+                                        m_callbacks.onParseError("TN5250: incomplete Start Field order");
+                                    j = payload.size();
+                                    break;
                                 }
-                                if (k < static_cast<int>(payload.size())) k++; // attr byte
-                                if (k + 1 < static_cast<int>(payload.size())) {
-                                    k += 2; // 2-byte field length (screen positions, not data bytes)
-                                }
-                                if (k > static_cast<int>(payload.size())) k = payload.size();
-                                int n = k - j;
-                                display.insert(display.end(), payload.begin() + j, payload.begin() + j + n);
-                                j = k; continue;
+                                const int end = j + static_cast<int>(field->size());
+                                display.insert(display.end(), payload.begin() + j, payload.begin() + end);
+                                j = end;
+                                continue;
                             }
                             display.push_back(ob);
                             j++;
