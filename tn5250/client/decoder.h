@@ -58,6 +58,8 @@ enum class ParserState {
 struct DecoderCallbacks {
     std::function<void(TN5250Command, const std::vector<uint8_t> &)> onCommandReceived;
     std::function<void(StructuredFieldType, const std::vector<uint8_t> &)> onStructuredFieldReceived;
+    // Delivers each Write to Display, including a write with no orders.
+    // Control-only records and trailing controls can also deliver an empty update.
     std::function<void(const std::vector<uint8_t> &)> onRawScreenData;
     std::function<void()> onClearScreen;
     std::function<void()> onClearScreenAlternate;
@@ -87,6 +89,8 @@ struct DecoderCallbacks {
         onStrpccmdRequested;
     std::function<void(const std::string &)> onParseError;
     std::function<void(const std::string &)> onLog;
+    // Called once after all commands in a complete presentation record.
+    std::function<void()> onRecordComplete;
 };
 
 // Application-layer TN5250 decoder (post-Telnet)

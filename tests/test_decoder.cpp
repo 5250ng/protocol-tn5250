@@ -211,6 +211,84 @@ void testMultipleCommands() {
     std::printf("PASS: testMultipleCommands\n");
 }
 
+void testChainedWtdCallbacksPreserveOrder() {
+    std::vector<std::string> events;
+    DecoderCallbacks cb;
+    cb.onControlCharacters = [&](uint8_t cc1, uint8_t cc2) {
+        char event[16];
+        std::snprintf(event, sizeof(event), "cc:%02x/%02x", cc1, cc2);
+        events.emplace_back(event);
+    };
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) {
+        assert(data.size() == 1);
+        char event[16];
+        std::snprintf(event, sizeof(event), "data:%02x", data.front());
+        events.emplace_back(event);
+    };
+    cb.onRecordComplete = [&]() { events.emplace_back("record complete"); };
+    Decoder decoder(cb);
+    auto payload = makeWTDPayload({0xC1});
+    payload[2] = 0x20; // Lock.
+    auto nextWrite = makeWTDPayload({0xC2});
+    nextWrite[2] = 0x80; // Lock and null non-bypass fields from the first write.
+    payload.insert(payload.end(), nextWrite.begin(), nextWrite.end());
+    decoder.parseData(makeGDS(0x02, payload));
+
+    const std::vector<std::string> expected = {
+        "cc:20/00", "data:c1", "cc:80/00", "data:c2", "record complete",
+    };
+    assert(events == expected);
+    std::printf("PASS: testChainedWtdCallbacksPreserveOrder\n");
+}
+
+void testEmptyWtdFinishesBeforeTheNextWrite() {
+    std::vector<std::string> events;
+    DecoderCallbacks cb;
+    cb.onControlCharacters = [&](uint8_t, uint8_t cc2) {
+        events.emplace_back(cc2 == 0x08 ? "unlock controls" : "write controls");
+    };
+    cb.onKeyboardUnlock = [&]() { events.emplace_back("unlock"); };
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) {
+        events.emplace_back(data.empty() ? "empty write" : "display");
+    };
+    Decoder decoder(cb);
+    auto payload = makeWTDPayload({});
+    payload[3] = 0x08;
+    const auto nextWrite = makeWTDPayload({0xC1});
+    payload.insert(payload.end(), nextWrite.begin(), nextWrite.end());
+    decoder.parseData(makeGDS(0x02, payload));
+
+    const std::vector<std::string> expected = {
+        "unlock controls", "unlock", "empty write", "write controls", "display",
+    };
+    assert(events == expected);
+    std::printf("PASS: testEmptyWtdFinishesBeforeTheNextWrite\n");
+}
+
+void testTrailingClearPreservesRecordCompletion() {
+    std::vector<std::string> events;
+    DecoderCallbacks cb;
+    cb.onClearScreen = [&]() { events.emplace_back("clear"); };
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) {
+        events.emplace_back(data.empty() ? "empty update" : "display");
+    };
+    cb.onRecordComplete = [&]() { events.emplace_back("record complete"); };
+    Decoder decoder(cb);
+    auto payload = makeWTDPayload({0xC1});
+    const auto clear = makeClearUnitPayload();
+    payload.insert(payload.end(), clear.begin(), clear.end());
+    auto records = makeGDS(0x02, payload);
+    const auto clearRecord = makeGDS(0x02, clear);
+    records.insert(records.end(), clearRecord.begin(), clearRecord.end());
+    decoder.parseData(records);
+    const std::vector<std::string> expected = {
+        "display", "clear", "empty update", "record complete",
+        "clear", "empty update", "record complete",
+    };
+    assert(events == expected);
+    std::printf("PASS: testTrailingClearPreservesRecordCompletion\n");
+}
+
 // Regression test for protocol-tn5250#12 / 5250ng#103: a WSF whose data
 // contains an embedded 0x04 byte was previously truncated at that byte by the
 // scan-for-ESC heuristic. With the length-prefixed walk, the SF body is taken
@@ -504,13 +582,18 @@ void testEraseToAddressOperandsStayInDisplayData() {
 }
 
 void testOutputStartFieldLeavesFollowingCommand() {
+    const std::vector<uint8_t> expected = {0x1D, 0x20, 0x00, 0x03, 0xC1, 0xC2, 0xC3};
     std::vector<uint8_t> display;
     int clearCount = 0;
     DecoderCallbacks cb;
-    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) { display = data; };
-    cb.onClearScreen = [&]() { ++clearCount; };
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) {
+        display.insert(display.end(), data.begin(), data.end());
+    };
+    cb.onClearScreen = [&]() {
+        assert(display == expected);
+        ++clearCount;
+    };
     Decoder decoder(cb);
-    const std::vector<uint8_t> expected = {0x1D, 0x20, 0x00, 0x03, 0xC1, 0xC2, 0xC3};
     auto payload = makeWTDPayload(expected);
     payload.insert(payload.end(), {0x04, 0x40}); // Clear Unit after WTD
     decoder.parseData(makeGDS(0x02, payload));
@@ -596,6 +679,9 @@ int main() {
     testReadCommandsLeaveTheNextCommandIntact();
     testStateTransitions();
     testMultipleCommands();
+    testChainedWtdCallbacksPreserveOrder();
+    testEmptyWtdFinishesBeforeTheNextWrite();
+    testTrailingClearPreservesRecordCompletion();
     testEraseToAddressOperandsStayInDisplayData();
     testOutputStartFieldLeavesFollowingCommand();
     testWriteExtendedAttributeOperandsStayInDisplayData();

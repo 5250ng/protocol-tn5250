@@ -57,6 +57,7 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
         const uint8_t r3 = rec[3];
         if (!(r2 == GDS_RECORD_TYPE_HI && r3 == GDS_RECORD_TYPE_LO)) {
             if (m_callbacks.onRawScreenData) m_callbacks.onRawScreenData(rec);
+            if (m_callbacks.onRecordComplete) m_callbacks.onRecordComplete();
             continue;
         }
 
@@ -90,23 +91,16 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
         }
         if (opcode == GDS_OPCODE_INVITE) {
             if (m_callbacks.onInvite) m_callbacks.onInvite();
-            continue;
-        }
-        if (opcode == GDS_OPCODE_CANCEL_INVITE) {
+        } else if (opcode == GDS_OPCODE_CANCEL_INVITE) {
             if (m_callbacks.onCancelInvite) m_callbacks.onCancelInvite();
-            continue;
-        }
-        if (opcode == GDS_OPCODE_MSG_LIGHT_ON) {
+        } else if (opcode == GDS_OPCODE_MSG_LIGHT_ON) {
             if (m_callbacks.onMessageLightOn) m_callbacks.onMessageLightOn();
-            continue;
-        }
-        if (opcode == GDS_OPCODE_MSG_LIGHT_OFF) {
+        } else if (opcode == GDS_OPCODE_MSG_LIGHT_OFF) {
             if (m_callbacks.onMessageLightOff) m_callbacks.onMessageLightOff();
-            continue;
-        }
-
-        if (opcode == GDS_OPCODE_OUTPUT_ONLY || opcode == GDS_OPCODE_PUT_GET || opcode == GDS_OPCODE_RESTORE || opcode == GDS_OPCODE_SAVE_SCREEN || opcode == GDS_OPCODE_READ_SCREEN) {
-            std::vector<uint8_t> display;
+        } else if (opcode == GDS_OPCODE_OUTPUT_ONLY || opcode == GDS_OPCODE_PUT_GET ||
+                   opcode == GDS_OPCODE_RESTORE || opcode == GDS_OPCODE_SAVE_SCREEN ||
+                   opcode == GDS_OPCODE_READ_SCREEN) {
+            bool needsRecordCompletion = true;
             for (int i = 0; i < static_cast<int>(payload.size());) {
                 uint8_t ch = payload[i];
                 if (ch == ESC) {
@@ -197,10 +191,6 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                     }
                     if (cc == CC_READ_SCREEN || cc == CC_READ_SCREEN_EXT_ATTR ||
                         cc == CC_READ_SCREEN_TO_PRINT || cc == CC_READ_SCREEN_TO_PRINT_EXT_ATTR) {
-                        if (!display.empty() && m_callbacks.onRawScreenData) {
-                            m_callbacks.onRawScreenData(display);
-                            display.clear();
-                        }
                         bool includeAttrs = (cc == CC_READ_SCREEN_EXT_ATTR ||
                                              cc == CC_READ_SCREEN_TO_PRINT_EXT_ATTR);
                         if (m_callbacks.onReadScreen) m_callbacks.onReadScreen(includeAttrs);
@@ -238,6 +228,7 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                     }
                     if (cc == CC_WRITE_TO_DISPLAY) {
                         if (i + 3 >= static_cast<int>(payload.size())) break;
+                        std::vector<uint8_t> display;
                         uint8_t ctrl1 = payload[i + 2];
                         uint8_t ctrl2 = payload[i + 3];
                         if (m_callbacks.onControlCharacters) m_callbacks.onControlCharacters(ctrl1, ctrl2);
@@ -390,6 +381,10 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                             display.push_back(ob);
                             j++;
                         }
+                        // Finish this write before the next command runs. An empty
+                        // write also completes so the consumer can apply deferred CC2.
+                        if (m_callbacks.onRawScreenData) m_callbacks.onRawScreenData(display);
+                        needsRecordCompletion = j < static_cast<int>(payload.size());
                         i = j;
                         continue;
                     }
@@ -442,13 +437,12 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                 }
                 i++;
             }
-            // Always emit raw screen data (even when empty) so that
-            // deferred CC2 processing is triggered in the command handler.
-            // A WTD with CC2 unlock bit but no display orders would otherwise
-            // leave the keyboard permanently locked.
-            if (m_callbacks.onRawScreenData) m_callbacks.onRawScreenData(display);
-            continue;
+            // Let consumers observe presentation changes from records with
+            // no complete write and from commands following the last write.
+            if (needsRecordCompletion && m_callbacks.onRawScreenData)
+                m_callbacks.onRawScreenData({});
         }
+        if (m_callbacks.onRecordComplete) m_callbacks.onRecordComplete();
     }
 }
 
