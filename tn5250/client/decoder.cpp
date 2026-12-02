@@ -249,6 +249,18 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                                 display.insert(display.end(), payload.begin() + j, payload.begin() + j + n);
                                 j += n; continue;
                             }
+                            if (ob == ORDER_WEA) {
+                                constexpr int orderSize = 3;
+                                if (static_cast<int>(payload.size()) - j < orderSize) {
+                                    if (m_callbacks.onParseError)
+                                        m_callbacks.onParseError("TN5250: incomplete Write Extended Attribute order");
+                                    j = payload.size();
+                                    break;
+                                }
+                                display.insert(display.end(), payload.begin() + j, payload.begin() + j + orderSize);
+                                j += orderSize;
+                                continue;
+                            }
                             if (ob == ORDER_EA) {
                                 const auto size = eraseToAddressOrderSize(payload.data() + j, payload.size() - j);
                                 if (size == 0) {

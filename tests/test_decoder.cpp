@@ -442,6 +442,32 @@ void testOutputStartFieldLeavesFollowingCommand() {
     std::printf("PASS: testOutputStartFieldLeavesFollowingCommand\n");
 }
 
+void testWriteExtendedAttributeOperandsStayInDisplayData() {
+    std::vector<uint8_t> display;
+    int sohCount = 0;
+    int errors = 0;
+    DecoderCallbacks cb;
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) { display = data; };
+    cb.onSoh = [&](uint8_t, uint8_t, uint8_t, uint8_t) { ++sohCount; };
+    cb.onParseError = [&](const std::string &) { ++errors; };
+    Decoder decoder(cb);
+
+    const std::vector<uint8_t> expected = {
+        0x12, 0x01, 0x85, 0x12, 0x03, 0x88, 0xC1,
+        0x12, 0x01, 0x00, 0x12, 0x03, 0x80, 0xC2,
+    };
+    decoder.parseData(makeGDS(0x02, makeWTDPayload(expected)));
+    assert(display == expected);
+    assert(sohCount == 0);
+    assert(errors == 0);
+
+    decoder.parseData(makeGDS(0x02, makeWTDPayload({0xC3, 0x12, 0x01})));
+    assert(display == std::vector<uint8_t>{0xC3});
+    assert(sohCount == 0);
+    assert(errors == 1);
+    std::printf("PASS: testWriteExtendedAttributeOperandsStayInDisplayData\n");
+}
+
 int main() {
     testReset();
     testCommandWithData();
@@ -451,6 +477,7 @@ int main() {
     testMultipleCommands();
     testEraseToAddressOperandsStayInDisplayData();
     testOutputStartFieldLeavesFollowingCommand();
+    testWriteExtendedAttributeOperandsStayInDisplayData();
     testWsfLengthPrefixHonoursEmbeddedEsc();
     testUnknownEscCommandDoesNotLeakIntoRawData();
     testStrayBytesAreNotEmittedAsRawScreenData();
