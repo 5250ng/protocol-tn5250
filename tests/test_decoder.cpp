@@ -537,6 +537,28 @@ void testReadScreenWithExtendedAttributesSeesEarlierWrites() {
     std::printf("PASS: testReadScreenWithExtendedAttributesSeesEarlierWrites\n");
 }
 
+void testWriteToDisplayStructuredFieldRemainsInDisplayData() {
+    std::vector<uint8_t> display;
+    int errors = 0;
+    DecoderCallbacks cb;
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) { display = data; };
+    cb.onParseError = [&](const std::string &) { ++errors; };
+    Decoder decoder(cb);
+    const std::vector<uint8_t> expected = {
+        0x11, 0x01, 0x01,
+        0x15, 0x00, 0x07, 0xD9, 0x5F, 0x00, 0x00, 0x00,
+        0xC1,
+    };
+    decoder.parseData(makeGDS(0x02, makeWTDPayload(expected)));
+    assert(display == expected);
+    assert(errors == 0);
+
+    decoder.parseData(makeGDS(0x02, makeWTDPayload({0xC2, 0x15, 0x00, 0x07, 0xD9, 0x5F})));
+    assert((display == std::vector<uint8_t>{0xC2}));
+    assert(errors == 1);
+    std::printf("PASS: testWriteToDisplayStructuredFieldRemainsInDisplayData\n");
+}
+
 int main() {
     testReset();
     testCommandWithData();
@@ -549,6 +571,7 @@ int main() {
     testOutputStartFieldLeavesFollowingCommand();
     testWriteExtendedAttributeOperandsStayInDisplayData();
     testReadScreenWithExtendedAttributesSeesEarlierWrites();
+    testWriteToDisplayStructuredFieldRemainsInDisplayData();
     testWsfLengthPrefixHonoursEmbeddedEsc();
     testUnknownEscCommandDoesNotLeakIntoRawData();
     testStrayBytesAreNotEmittedAsRawScreenData();
