@@ -57,8 +57,9 @@ namespace tn5250::message::command::order {
  */
 struct OrderSfStartField : OrderBase {
     // 2-Byte field format words (optional)
-    uint8_t formatWord1;
-    uint8_t formatWord2;
+    bool hasFormatWord = true;
+    uint8_t formatWord1 = 0;
+    uint8_t formatWord2 = 0;
 
     // 2-Byte field control words (optional) 1 or more
     std::vector<uint16_t> controlWords;
@@ -69,7 +70,7 @@ struct OrderSfStartField : OrderBase {
     // described in the screen attributes text.
     uint8_t attributes;
 
-    uint16_t length;
+    uint16_t length = 0;
 
     std::string repeatedCharacter;
 

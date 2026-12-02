@@ -15,6 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "order_sf_start_field.h"
+#include "tn5250/start_field.h"
 
 namespace tn5250::message::command::order {
 
@@ -26,71 +27,38 @@ namespace tn5250::message::command::order {
  * @return bytes read on success; 0 on failure.
  */
 uint32_t OrderSfStartField::unmarshal(const std::vector<uint8_t> &buffer, std::string *error) {
-    // SF order format: 0x1D [FFW1] [FFW2] [attr] [len] [len bytes of field data]
-    // Minimum 5 bytes: order code + FFW1 + FFW2 + attr + len
-    if (buffer.size() < 5) {
-        if (error)
-            *error = "OrderSfStartField: buffer too short for SF order";
-        return 0;
-    }
-
-    uint32_t read_bytes = 0;
-
-    if (buffer[read_bytes] != OrderCode::START_FIELD) {
+    if (buffer.empty() || buffer[0] != OrderCode::START_FIELD) {
         if (error)
             *error = "OrderSfStartField: invalid order code";
         return 0;
     }
-    code = OrderCode(buffer[read_bytes]);
-    read_bytes++;
+    const auto header = protocol::readStartFieldHeader(buffer.data(), buffer.size());
+    if (!header) {
+        if (error)
+            *error = "OrderSfStartField: incomplete order header";
+        return 0;
+    }
 
-    // Field Format Word 1
-    formatWord1 = buffer[read_bytes];
-    read_bytes++;
-
-    // Field Format Word 2
-    formatWord2 = buffer[read_bytes];
-    read_bytes++;
-
-    // Optional Field Control Words (FCW): 2-byte pairs where the first byte
-    // has bits 7-5 != 001. In practice, FCWs are rare in standard displays.
-    // A byte with bits 7-5 = 001 (0x20..0x3F) is the display attribute byte.
+    code = OrderCode(buffer[0]);
+    hasFormatWord = header->hasFormatWord;
+    formatWord1 = hasFormatWord ? buffer[1] : 0;
+    formatWord2 = hasFormatWord ? buffer[2] : 0;
     controlWords.clear();
-    while (read_bytes + 1 < buffer.size() && (buffer[read_bytes] & 0xE0) != 0x20) {
-        if (read_bytes + 1 >= buffer.size()) break;
-        controlWords.push_back(
-            (static_cast<uint16_t>(buffer[read_bytes]) << 8) |
-            static_cast<uint16_t>(buffer[read_bytes + 1])
-        );
-        read_bytes += 2;
-    }
+    for (std::size_t offset = 3; offset < header->attributeOffset; offset += 2)
+        controlWords.push_back((uint16_t(buffer[offset]) << 8) | buffer[offset + 1]);
 
-    // Display attribute byte (bits 7-5 = 001)
-    if (read_bytes >= buffer.size()) {
-        if (error)
-            *error = "OrderSfStartField: truncated before attribute byte";
-        return 0;
-    }
-    attributes = buffer[read_bytes];
-    read_bytes++;
-
-    // Length (2 bytes, big-endian)
-    if (read_bytes + 1 >= buffer.size()) {
-        if (error)
-            *error = "OrderSfStartField: truncated before length bytes";
-        return 0;
-    }
-    length = (static_cast<uint16_t>(buffer[read_bytes]) << 8) | static_cast<uint16_t>(buffer[read_bytes + 1]);
-    read_bytes += 2;
-
-    // Field data (length bytes). `length` is a uint16_t, so the counter must
-    // be at least as wide; a uint8_t counter wraps back to 0 at i==256 and
-    // the loop keeps consuming bytes past the intended end of the field.
+    attributes = header->attribute;
+    length = header->fieldLength;
+    uint32_t read_bytes = static_cast<uint32_t>(header->size());
+    // The logical field can be longer than the inline data. Leave the
+    // next display order for its own parser.
     repeatedCharacter.clear();
-    for (uint16_t i = 0; i < length; i++) {
-        if (read_bytes >= buffer.size()) break;
-        repeatedCharacter.push_back(static_cast<char>(buffer[read_bytes]));
-        read_bytes++;
+    for (uint16_t i = 0; i < length && read_bytes < buffer.size(); ++i) {
+        const uint8_t byte = buffer[read_bytes];
+        if (byte < 0x20 && byte != 0x00 && byte != 0x1C) // null and DUP are field data
+            break;
+        repeatedCharacter.push_back(static_cast<char>(byte));
+        ++read_bytes;
     }
 
     return read_bytes;
@@ -107,19 +75,20 @@ std::vector<uint8_t> OrderSfStartField::marshal(std::string *error) const {
 
     buffer.push_back(code.value);
 
-    buffer.push_back(formatWord1);
-    buffer.push_back(formatWord2);
-
-    for (const auto &controlWord : controlWords) {
-        buffer.push_back(controlWord >> 8);
-        buffer.push_back(controlWord & 0xff);
+    if (hasFormatWord) {
+        buffer.push_back(formatWord1);
+        buffer.push_back(formatWord2);
+        for (const auto &controlWord : controlWords) {
+            buffer.push_back(controlWord >> 8);
+            buffer.push_back(controlWord & 0xFF);
+        }
     }
 
     buffer.push_back(attributes);
 
-    uint16_t realLength = repeatedCharacter.size();
-    buffer.push_back(static_cast<uint8_t>((realLength >> 8) & 0xFF));
-    buffer.push_back(static_cast<uint8_t>(realLength & 0xFF));
+    const uint16_t wireLength = length != 0 ? length : static_cast<uint16_t>(repeatedCharacter.size());
+    buffer.push_back(static_cast<uint8_t>((wireLength >> 8) & 0xFF));
+    buffer.push_back(static_cast<uint8_t>(wireLength & 0xFF));
 
     for (const auto &ch : repeatedCharacter) {
         buffer.push_back(static_cast<uint8_t>(ch));
