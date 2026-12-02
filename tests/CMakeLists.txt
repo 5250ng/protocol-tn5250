@@ -28,3 +28,7 @@ add_test(NAME test_orders COMMAND test_orders)
 add_executable(test_protocol_handler test_protocol_handler.cpp)
 target_link_libraries(test_protocol_handler PRIVATE tn5250)
 add_test(NAME test_protocol_handler COMMAND test_protocol_handler)
+
+add_executable(test_codepage test_codepage.cpp)
+target_link_libraries(test_codepage PRIVATE tn5250)
+add_test(NAME test_codepage COMMAND test_codepage)
