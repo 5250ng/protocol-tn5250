@@ -30,7 +30,7 @@ namespace tn5250::message::header {
 
 struct Header {
     // Fixed header (RFC1205 - General Data Stream)
-    uint16_t recordLength = 0;  // Big-endian
+    uint16_t recordLength = 0;  // Big-endian total record length
     RecordType recordType;      // SNA record type
     uint16_t fixedReserved = 0; // Usually 0x0000
 
@@ -39,7 +39,7 @@ struct Header {
      *
      * @param buffer Input bytes; must contain at least 6 bytes starting at offset 0.
      * @param error  Optional error string; set on failure.
-     * @return true on success; false on invalid length or malformed input.
+     * @return Number of bytes consumed on success, 0 otherwise.
      */
     uint32_t unmarshal(const std::vector<uint8_t> &buffer, std::string *error = nullptr);
 
