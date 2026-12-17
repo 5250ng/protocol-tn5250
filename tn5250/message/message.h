@@ -34,7 +34,7 @@ namespace tn5250::message {
  * Parsed representation of a single TN5250 General Data Stream (GDS) record.
  *
  * Layout (RFC1205):
- * - recordLength (2 bytes, BE): Length of record body following these two bytes
+ * - recordLength (2 bytes, BE): Total record length including these two bytes
  * - recordType   (2 bytes, BE): Expected 0x12A0 (General Data Stream)
  * - fixedReserved(2 bytes, BE): Reserved, typically 0x0000
  * - variableLength (1 byte)    : Variable-header length including this byte
@@ -59,7 +59,7 @@ struct Message {
     /**
      * Unmarshal a 5250 message from buffer starting at offset 0.
      *
-     * @param buffer Input bytes containing a single GDS record (length-prefixed).
+     * @param buffer Input bytes starting with a length-prefixed GDS record.
      * @param error  Optional error string on failure.
      * @return number of bytes read on success, 0 otherwise.
      */

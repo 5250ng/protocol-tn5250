@@ -22,13 +22,13 @@ namespace tn5250::message::header {
  * Unmarshal the fixed 5250 header from a byte buffer.
  *
  * Expected layout (big-endian):
- *   - recordLength   (2 bytes)  Total length of the record body after these two bytes
+ *   - recordLength   (2 bytes)  Total record length including these two bytes
  *   - recordType     (2 bytes)  SNA record type (e.g., 0x12A0 for General Data Stream)
  *   - fixedReserved  (2 bytes)  Reserved, typically 0x0000
  *
  * @param buffer Input bytes; must contain at least 6 bytes starting at offset 0.
  * @param error  Optional error string; set on failure.
- * @return true on success; false on invalid length or malformed input.
+ * @return Number of bytes consumed on success, 0 otherwise.
  */
 uint32_t Header::unmarshal(const std::vector<uint8_t> &buffer, std::string *error) {
     if (buffer.size() < 6) {

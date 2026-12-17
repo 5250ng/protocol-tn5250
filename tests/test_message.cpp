@@ -111,6 +111,7 @@ void testUnmarshalReplacesCommands() {
 
     auto incomplete = withCommand;
     incomplete.push_back(0x04);
+    incomplete[1] = static_cast<uint8_t>(incomplete.size());
     assert(parsed.unmarshal(incomplete) == 0);
     assert(parsed.marshal() == withCommand);
 
@@ -118,6 +119,37 @@ void testUnmarshalReplacesCommands() {
     assert(parsed.commands.empty());
     assert(parsed.marshal() == withoutCommand);
     std::printf("PASS: testUnmarshalReplacesCommands\n");
+}
+
+void testUnmarshalUsesDeclaredRecordBoundary() {
+    const std::vector<uint8_t> complete = {
+        0x00, 0x0A, 0x12, 0xA0, 0x00, 0x00, 0x04, 0x00, 0x00, 0x03
+    };
+    auto invalid = complete;
+    Message parsed;
+    std::string error;
+    invalid[1] = 20;
+    assert(parsed.unmarshal(invalid, &error) == 0);
+    assert(!error.empty());
+    error.clear();
+
+    invalid[1] = 9;
+    assert(parsed.unmarshal(invalid, &error) == 0);
+    assert(!error.empty());
+    error.clear();
+
+    auto withTrailingData = complete;
+    withTrailingData.push_back(0x04);
+    withTrailingData.push_back(command::CommandCode::TN5250_COMMAND_CLEAR_UNIT);
+    assert(parsed.unmarshal(withTrailingData, &error) == complete.size());
+    assert(error.empty());
+    assert(parsed.commands.empty());
+
+    // A command must fit even when its missing bytes follow this record.
+    withTrailingData[1] = 11;
+    assert(parsed.unmarshal(withTrailingData, &error) == 0);
+    assert(!error.empty());
+    assert(parsed.marshal() == complete);
 }
 
 void testUnmarshalReadMdtFieldsCommand() {
@@ -144,6 +176,7 @@ int main() {
     testMarshalProducesSelfDescribingLength();
     testMarshalUnmarshalRoundTripWithCommand();
     testUnmarshalReplacesCommands();
+    testUnmarshalUsesDeclaredRecordBoundary();
     testUnmarshalReadMdtFieldsCommand();
     std::printf("All Message tests passed.\n");
     return 0;
