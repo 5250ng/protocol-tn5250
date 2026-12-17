@@ -23,10 +23,9 @@ namespace tn5250::message {
 /**
  * Unmarshal a 5250 message from buffer starting at offset 0.
  *
- * @param buffer Input bytes containing a single GDS record (length-prefixed).
- * @param out    Output message.
+ * @param buffer Input bytes starting with a length-prefixed GDS record.
  * @param error  Optional error string on failure.
- * @return true on success, false otherwise.
+ * @return Number of bytes consumed on success, 0 otherwise.
  */
 uint32_t Message::unmarshal(const std::vector<uint8_t> &buffer, std::string *error) {
     Message parsed;
@@ -36,9 +35,15 @@ uint32_t Message::unmarshal(const std::vector<uint8_t> &buffer, std::string *err
         return 0;
     }
 
-    // The fixed header guard only proves read_bytes bytes are present.
-    // Guarantee the variableLength byte is also present before reading it.
-    if (read_bytes >= buffer.size()) {
+    const uint32_t recordLength = parsed.header.recordLength;
+    if (recordLength > buffer.size()) {
+        if (error)
+            *error = "5250Message: declared record exceeds available bytes";
+        return 0;
+    }
+
+    // The variable-length byte must lie within this record.
+    if (read_bytes >= recordLength) {
         if (error)
             *error = "5250Message: buffer too short for variable-length byte";
         return 0;
@@ -56,7 +61,7 @@ uint32_t Message::unmarshal(const std::vector<uint8_t> &buffer, std::string *err
 
     // Verify we have enough bytes for variable header
     const size_t needed = static_cast<size_t>(read_bytes) + parsed.variableLength - 1;
-    if (buffer.size() < needed) {
+    if (recordLength < needed) {
         if (error)
             *error = "5250Message: buffer too short for variable header";
         return 0;
@@ -71,24 +76,22 @@ uint32_t Message::unmarshal(const std::vector<uint8_t> &buffer, std::string *err
     read_bytes = static_cast<uint32_t>(needed);
 
     // Unmarshal the commands
-    while (read_bytes < buffer.size()) {
-        const std::vector<uint8_t> sub(buffer.begin() + read_bytes, buffer.end());
-
-        if (sub.empty()) {
-            if (error) {
-                *error = "5250Message: unexpected end of buffer while parsing commands";
-            }
-            return 0;
-        }
+    while (read_bytes < recordLength) {
+        const std::vector<uint8_t> sub(buffer.begin() + read_bytes, buffer.begin() + recordLength);
         command::Command c;
         uint32_t bytesRead = command::unmarshalCommand(sub, c, error);
-        read_bytes += bytesRead;
         if (bytesRead == 0) {
             if (error) {
                 *error = "5250Message: error unmarshalling commands -> " + *error;
             }
             return 0;
         }
+        if (bytesRead > sub.size()) {
+            if (error)
+                *error = "5250Message: command exceeds declared record";
+            return 0;
+        }
+        read_bytes += bytesRead;
         parsed.commands.push_back(std::move(c));
     }
 
