@@ -343,29 +343,18 @@ void ProtocolHandler::handleSubnegotiation(TelnetOption opt, const std::vector<u
 }
 
 void ProtocolHandler::sendData(const std::vector<uint8_t> &data) {
-    using namespace tn5250::protocol;
-    std::vector<uint8_t> record;
-    int recLen = GDS_HEADER_SIZE + static_cast<int>(data.size());
-
-    record.push_back(static_cast<uint8_t>((recLen >> 8) & 0xFF));
-    record.push_back(static_cast<uint8_t>(recLen & 0xFF));
-    record.push_back(GDS_RECORD_TYPE_HI);
-    record.push_back(GDS_RECORD_TYPE_LO);
-    record.push_back(0x00);
-    record.push_back(0x00);
-    record.push_back(GDS_VAR_HDR_LEN);
-    record.push_back(0x00);
-    record.push_back(0x00);
-    record.push_back(GDS_OPCODE_PUT_GET);
-    record.insert(record.end(), data.begin(), data.end());
-
-    sendRawData(record);
+    sendGDS(0, tn5250::protocol::GDS_OPCODE_PUT_GET, data);
 }
 
 void ProtocolHandler::sendGDS(uint8_t flagsHi, uint8_t opcode, const std::vector<uint8_t> &payload) {
     using namespace tn5250::protocol;
+    if (payload.size() > static_cast<size_t>(GDS_MAX_RECORD_LEN - GDS_HEADER_SIZE)) {
+        if (m_callbacks.onError) m_callbacks.onError("GDS payload exceeds the record length limit");
+        return;
+    }
+
     std::vector<uint8_t> record;
-    int recLen = GDS_HEADER_SIZE + static_cast<int>(payload.size());
+    const auto recLen = static_cast<uint16_t>(GDS_HEADER_SIZE + payload.size());
 
     record.push_back(static_cast<uint8_t>((recLen >> 8) & 0xFF));
     record.push_back(static_cast<uint8_t>(recLen & 0xFF));

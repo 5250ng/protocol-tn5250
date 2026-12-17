@@ -57,7 +57,8 @@ class ProtocolHandler {
     // Call when socket disconnects
     void onSocketDisconnected();
 
-    // Send application data (wraps in GDS record)
+    // Send application data in a GDS record. Both helpers reject oversized
+    // payloads via onError (if set) without emitting any bytes.
     void sendData(const std::vector<uint8_t> &data);
     void sendGDS(uint8_t flagsHi, uint8_t opcode, const std::vector<uint8_t> &payload);
 
