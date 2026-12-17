@@ -1,4 +1,6 @@
 #include <tn5250/client/protocol_handler.h>
+#include <tn5250/protocol_constants.h>
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -154,6 +156,35 @@ void testDisconnectFromDataCallbackDropsRemainder() {
     assert(handler.state() == State::Connected);
 }
 
+void testSendHelpersRejectOversizedRecords() {
+    using namespace tn5250::protocol;
+    std::vector<std::vector<uint8_t>> sent;
+    std::vector<std::string> errors;
+    ProtocolHandler::Callbacks callbacks;
+    callbacks.onSendBytes = [&](const std::vector<uint8_t> &bytes) { sent.push_back(bytes); };
+    callbacks.onError = [&](const std::string &error) { errors.push_back(error); };
+    ProtocolHandler handler(ProtocolHandler::Config{}, callbacks);
+    std::vector<uint8_t> payload(GDS_MAX_RECORD_LEN - GDS_HEADER_SIZE + 1, 0x40);
+
+    handler.sendData(payload);
+    handler.sendGDS(0, GDS_OPCODE_PUT_GET, payload);
+    assert(sent.empty());
+    assert(errors.size() == 2);
+
+    payload.pop_back();
+    handler.sendData(payload);
+    handler.sendGDS(0, GDS_OPCODE_PUT_GET, payload);
+    assert(errors.size() == 2);
+    assert(sent.size() == 2);
+    assert(sent[0] == sent[1]);
+    // Both 0xFF length bytes are escaped, and the record ends in IAC EOR.
+    const auto header = fromHex("FFFFFFFF12A0000004000003");
+    assert(sent[0].size() == GDS_MAX_RECORD_LEN + 4);
+    assert(std::equal(header.begin(), header.end(), sent[0].begin()));
+    assert(sent[0][sent[0].size() - 2] == 0xFF);
+    assert(sent[0].back() == 0xEF);
+}
+
 int main() {
     testUnescapedIacBeforeDataByteIsData();
     testUnescapedIacInsideRecordIsData();
@@ -162,6 +193,7 @@ int main() {
     testNopBetweenRecordsIsCommand();
     testReconnectResetsHandshakeAndPendingRecord();
     testDisconnectFromDataCallbackDropsRemainder();
+    testSendHelpersRejectOversizedRecords();
     std::printf("All protocol handler tests passed.\n");
     return 0;
 }
