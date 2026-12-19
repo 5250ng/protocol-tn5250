@@ -173,6 +173,19 @@ void testReadCommandsLeaveTheNextCommandIntact() {
     std::printf("PASS: testReadCommandsLeaveTheNextCommandIntact\n");
 }
 
+void testReadImmediateGdsOpcode() {
+    int reads = 0;
+    DecoderCallbacks cb;
+    cb.onCommandReceived = [&](TN5250Command command, const std::vector<uint8_t> &data) {
+        assert(command == TN5250Command::READ_IMMEDIATE);
+        assert(data.empty());
+        ++reads;
+    };
+    Decoder decoder(cb);
+    decoder.parseData(makeGDS(0x06, {0x04, 0x72}));
+    assert(reads == 1);
+}
+
 void testTruncatedReadFieldsControlsAreRejected() {
     int commands = 0, errors = 0;
     DecoderCallbacks cb;
@@ -720,6 +733,7 @@ int main() {
     testInvalidVarLen();
     testRecordsWithoutDataAreProcessed();
     testReadCommandsLeaveTheNextCommandIntact();
+    testReadImmediateGdsOpcode();
     testTruncatedReadFieldsControlsAreRejected();
     testStateTransitions();
     testMultipleCommands();

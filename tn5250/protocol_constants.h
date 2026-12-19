@@ -51,6 +51,7 @@ constexpr uint8_t GDS_OPCODE_OUTPUT_ONLY     = 0x02;
 constexpr uint8_t GDS_OPCODE_PUT_GET         = 0x03;
 constexpr uint8_t GDS_OPCODE_SAVE_SCREEN     = 0x04;
 constexpr uint8_t GDS_OPCODE_RESTORE         = 0x05;
+constexpr uint8_t GDS_OPCODE_READ_IMMEDIATE  = 0x06;
 constexpr uint8_t GDS_OPCODE_READ_SCREEN     = 0x08;
 constexpr uint8_t GDS_OPCODE_CANCEL_INVITE   = 0x0A;
 constexpr uint8_t GDS_OPCODE_MSG_LIGHT_ON    = 0x0B;
