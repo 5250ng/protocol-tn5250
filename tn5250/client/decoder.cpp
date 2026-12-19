@@ -157,23 +157,20 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                         if (m_callbacks.onWriteErrorCode) m_callbacks.onWriteErrorCode(errData);
                         i = j; continue;
                     }
-                    if (cc == CC_READ_INPUT_FIELDS) {
-                        if (m_callbacks.onCommandReceived)
-                            m_callbacks.onCommandReceived(TN5250Command::READ_INPUT_FIELDS, {});
-                        i += 4; continue;
-                    }
                     if (cc == CC_CLEAR_FORMAT_TABLE) {
                         if (m_callbacks.onClearFormatTable) m_callbacks.onClearFormatTable();
                         i += 2; continue;
                     }
-                    if (cc == CC_READ_MDT_FIELDS) {
+                    if (cc == CC_READ_INPUT_FIELDS || cc == CC_READ_MDT_FIELDS ||
+                        cc == CC_READ_MDT_FIELDS_ALT) {
+                        if (i + 3 >= static_cast<int>(payload.size())) {
+                            if (m_callbacks.onParseError)
+                                m_callbacks.onParseError("TN5250: missing Read Fields control characters");
+                            break;
+                        }
                         if (m_callbacks.onCommandReceived)
-                            m_callbacks.onCommandReceived(TN5250Command::READ_MDT_FIELDS, {});
-                        i += 4; continue;
-                    }
-                    if (cc == CC_READ_MDT_FIELDS_ALT) {
-                        if (m_callbacks.onCommandReceived)
-                            m_callbacks.onCommandReceived(TN5250Command::READ_MDT_FIELDS_ALT, {});
+                            m_callbacks.onCommandReceived(static_cast<TN5250Command>(cc),
+                                                          {payload[i + 2], payload[i + 3]});
                         i += 4; continue;
                     }
                     // Read Immediate, Read Modified Immediate Alternate and the

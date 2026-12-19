@@ -111,16 +111,17 @@ void testReadCommandsLeaveTheNextCommandIntact() {
         {{0x04, 0x64}, -1, 1},
         {{0x04, 0x66}, -1, 0},
         {{0x04, 0x68}, -1, 1},
-        {{0x04, 0x42, 0x00, 0x00}, 0x42, -1},
-        {{0x04, 0x52, 0x00, 0x00}, 0x52, -1},
-        {{0x04, 0x82, 0x00, 0x00}, 0x82, -1},
+        {{0x04, 0x42, 0x40, 0x01}, 0x42, -1},
+        {{0x04, 0x52, 0x60, 0x04}, 0x52, -1},
+        {{0x04, 0x82, 0x80, 0x08}, 0x82, -1},
     };
     for (const auto &c : cases) {
         int command = -1, readScreen = -1, controls = 0, unlocks = 0;
-        std::vector<uint8_t> raw;
+        std::vector<uint8_t> raw, readControls;
         DecoderCallbacks cb;
-        cb.onCommandReceived = [&](TN5250Command cmd, const std::vector<uint8_t> &) {
+        cb.onCommandReceived = [&](TN5250Command cmd, const std::vector<uint8_t> &data) {
             command = static_cast<int>(cmd);
+            readControls = data;
         };
         cb.onReadScreen = [&](bool attrs) { readScreen = attrs ? 1 : 0; };
         cb.onControlCharacters = [&](uint8_t, uint8_t) { ++controls; };
@@ -135,11 +136,24 @@ void testReadCommandsLeaveTheNextCommandIntact() {
         decoder.parseData(makeGDS(0x03, payload));
 
         assert(command == c.command);
+        const std::vector<uint8_t> expectedControls(c.read.begin() + 2, c.read.end());
+        assert(readControls == expectedControls);
         assert(readScreen == c.readScreen);
         assert(controls == 1 && unlocks == 1);
         assert(raw.size() == 1 && raw[0] == 0xD8);
     }
     std::printf("PASS: testReadCommandsLeaveTheNextCommandIntact\n");
+}
+
+void testTruncatedReadFieldsControlsAreRejected() {
+    int commands = 0, errors = 0;
+    DecoderCallbacks cb;
+    cb.onCommandReceived = [&](TN5250Command, const std::vector<uint8_t> &) { ++commands; };
+    cb.onParseError = [&](const std::string &) { ++errors; };
+    Decoder decoder(cb);
+    decoder.parseData(makeGDS(0x03, {0x04, 0x52, 0x40}));
+    assert(commands == 0 && errors == 1);
+    std::printf("PASS: testTruncatedReadFieldsControlsAreRejected\n");
 }
 
 // A record that is only the GDS header and the 4-byte variable header (no
@@ -677,6 +691,7 @@ int main() {
     testInvalidVarLen();
     testRecordsWithoutDataAreProcessed();
     testReadCommandsLeaveTheNextCommandIntact();
+    testTruncatedReadFieldsControlsAreRejected();
     testStateTransitions();
     testMultipleCommands();
     testChainedWtdCallbacksPreserveOrder();
