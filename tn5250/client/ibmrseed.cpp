@@ -101,9 +101,10 @@ std::vector<uint8_t> IBMRSeed::escapeNewEnviron(const std::vector<uint8_t> &data
     std::vector<uint8_t> escaped;
     escaped.reserve(data.size() * 2);
     for (uint8_t b : data) {
-        if (b <= 0x03 || b == 0xFF) {
+        if (b <= 0x03)
             escaped.push_back(0x02);
-        }
+        else if (b == 0xFF)
+            escaped.push_back(0xFF); // Telnet IAC is doubled on the wire.
         escaped.push_back(b);
     }
     return escaped;
