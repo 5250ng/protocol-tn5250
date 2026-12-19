@@ -1,6 +1,11 @@
 find_package(OpenSSL REQUIRED)
 
-# Simple test framework - just uses assert
+# The test cases use assert to execute and check protocol operations.
+if(MSVC)
+    add_compile_options(/UNDEBUG)
+else()
+    add_compile_options(-UNDEBUG)
+endif()
 add_executable(test_ibmrseed test_ibmrseed.cpp)
 target_link_libraries(test_ibmrseed PRIVATE tn5250 OpenSSL::Crypto)
 add_test(NAME test_ibmrseed COMMAND test_ibmrseed)
