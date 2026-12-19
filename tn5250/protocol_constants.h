@@ -81,6 +81,8 @@ constexpr uint8_t ORDER_TD   = 0x10; // Transparent Data
 constexpr uint8_t ORDER_WEA  = 0x12; // Write Extended Attribute
 constexpr uint8_t ORDER_WDSF = 0x15; // Write to Display Structured Field (new-style)
 
+constexpr uint8_t SF_CLASS_5250 = 0xD9;
+
 // Read Screen command codes (ESC + CC). None of them carries parameters.
 // Read Screen to Print returns the Read Screen format; it differs only in
 // mapping GUI-like characters to their non-GUI-like defaults.

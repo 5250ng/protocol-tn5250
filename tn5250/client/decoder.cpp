@@ -203,14 +203,30 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                         // hand the raw SF bytes to the caller.
                         int j = i + 2;
                         const int wsfStart = j;
+                        bool malformed = false;
                         while (j + 1 < static_cast<int>(payload.size())) {
-                            if (payload[j] == ESC) break;
                             const int sfLen = (static_cast<int>(payload[j]) << 8) |
                                               static_cast<int>(payload[j + 1]);
-                            if (sfLen < 2 || j + sfLen > static_cast<int>(payload.size())) {
+                            if (payload[j] == ESC) {
+                                // 0x04 can also be the length high byte. A following
+                                // error message can start with EBCDIC R (0xD9), so
+                                // check the field type as well for those commands.
+                                if (j + 3 >= static_cast<int>(payload.size()) ||
+                                    payload[j + 2] != SF_CLASS_5250)
+                                    break;
+                                const uint8_t type = payload[j + 3];
+                                const bool errorCommand = payload[j + 1] == CC_WRITE_ERROR_CODE ||
+                                                          payload[j + 1] == CC_WRITE_ERROR_CODE_TO_WINDOW;
+                                // IBM 5494 Functions Reference, Table 15-43.
+                                const bool knownType = (type >= 0x30 && type <= 0x3B) ||
+                                                       type == 0x3F || type == 0x70 || type == 0x72;
+                                if (errorCommand && (!knownType || j + sfLen > static_cast<int>(payload.size())))
+                                    break;
+                            }
+                            if (sfLen < 4 || j + sfLen > static_cast<int>(payload.size())) {
                                 if (m_callbacks.onParseError)
                                     m_callbacks.onParseError("TN5250: WSF structured-field length out of range");
-                                j = payload.size();
+                                malformed = true;
                                 break;
                             }
                             j += sfLen;
@@ -220,7 +236,8 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                                                         payload.begin() + j);
                             m_callbacks.onWriteStructuredField(sfData);
                         }
-                        i = j; continue;
+                        i = malformed ? static_cast<int>(payload.size()) : j;
+                        continue;
                     }
                     if (cc == CC_WRITE_TO_DISPLAY) {
                         if (i + 3 >= static_cast<int>(payload.size())) break;
