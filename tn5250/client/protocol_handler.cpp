@@ -15,6 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include "protocol_handler.h"
+#include "tn5250/telnet/record_nop.h"
 #include "ibmrseed.h"
 #include "tn5250/protocol_constants.h"
 #include "tn5250/telnet/commands.h"
@@ -58,6 +59,7 @@ void ProtocolHandler::onSocketDisconnected() {
     m_serverSeed.clear();
     m_receiveBuffer.clear();
     m_recordBuffer.clear();
+    m_recordNops.clear();
     m_subnegotiationBuffer.clear();
     m_handshakeBuffer.clear();
     m_inSubnegotiation = false;
@@ -117,9 +119,16 @@ void ProtocolHandler::processTelnetData(const std::vector<uint8_t> &data) {
             // before the KB Q327297 hotfix forwards X'FF' bytes from the host's
             // GDS data without doubling them. Telnet commands are 0xEF (EOR)
             // and up, so any lower byte after IAC means the IAC was data.
-            // Inside a record nothing but IAC IAC and IAC EOR is expected, so
-            // there any other pair is data as well (e.g. 0xFF 0xF1).
             const bool midRecord = framing() && !m_recordBuffer.empty();
+            if (!m_inSubnegotiation && midRecord && next == static_cast<uint8_t>(TelnetCommand::NOP)) {
+                m_recordNops.push_back(m_recordBuffer.size());
+                appendData(0xFF);
+                appendData(next);
+                i += 2;
+                continue;
+            }
+
+            // Preserve other undoubled IAC pairs for compatibility.
             if (!m_inSubnegotiation &&
                 (next < static_cast<uint8_t>(TelnetCommand::EOR) ||
                  (midRecord && next != static_cast<uint8_t>(TelnetCommand::EOR)))) {
@@ -187,6 +196,8 @@ void ProtocolHandler::processTelnetData(const std::vector<uint8_t> &data) {
 
 void ProtocolHandler::flushRecord() {
     if (m_recordBuffer.empty()) return;
+    protocol::discardInterleavedNops(m_recordBuffer, m_recordNops);
+    m_recordNops.clear();
     std::vector<uint8_t> record = repairGdsRecordLength(m_recordBuffer);
     const bool repaired = record != m_recordBuffer;
     m_recordBuffer.clear();
