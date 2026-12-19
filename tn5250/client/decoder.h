@@ -56,6 +56,8 @@ enum class ParserState {
 
 // Callback struct for decoder events (replaces Qt signals)
 struct DecoderCallbacks {
+    // For AID-triggered Read Fields commands, the payload is {CC1, CC2}.
+    // Apply those control bytes after serving the read.
     std::function<void(TN5250Command, const std::vector<uint8_t> &)> onCommandReceived;
     std::function<void(StructuredFieldType, const std::vector<uint8_t> &)> onStructuredFieldReceived;
     // Delivers each Write to Display, including a write with no orders.
