@@ -285,15 +285,17 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                                 continue;
                             }
                             if (ob == ORDER_TD) {
-                                if (j + 1 < static_cast<int>(payload.size())) {
-                                    int tdLen = payload[j + 1];
-                                    int n = std::min(2 + tdLen, static_cast<int>(payload.size()) - j);
-                                    display.insert(display.end(), payload.begin() + j, payload.begin() + j + n);
-                                    j += n;
-                                } else {
-                                    display.push_back(ob);
-                                    j++;
+                                const int remaining = static_cast<int>(payload.size()) - j;
+                                const int size = remaining >= 3
+                                    ? 3 + ((payload[j + 1] << 8) | payload[j + 2]) : 0;
+                                if (size == 0 || size > remaining) {
+                                    if (m_callbacks.onParseError)
+                                        m_callbacks.onParseError("TN5250: invalid Transparent Data length");
+                                    j = payload.size();
+                                    break;
                                 }
+                                display.insert(display.end(), payload.begin() + j, payload.begin() + j + size);
+                                j += size;
                                 continue;
                             }
                             if (ob == ORDER_WDSF) {
