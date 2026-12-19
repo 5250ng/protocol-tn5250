@@ -47,6 +47,34 @@ void testReset() {
     std::printf("PASS: testReset\n");
 }
 
+void testPauseAtRecordBoundary() {
+    Decoder decoder;
+    int completed = 0;
+    decoder.callbacks().onRecordComplete = [&] {
+        if (++completed == 1)
+            decoder.setInputPaused(true);
+    };
+    const auto record = makeGDS(0x02, makeClearUnitPayload());
+    auto data = record;
+    data.insert(data.end(), record.begin(), record.end());
+    decoder.parseData(data);
+    assert(completed == 1);
+    assert(decoder.pendingBytes() == record.size());
+
+    decoder.setInputPaused(false);
+    decoder.parseData({});
+    assert(completed == 2);
+    assert(decoder.pendingBytes() == 0);
+
+    decoder.setInputPaused(true);
+    decoder.parseData(record);
+    decoder.reset();
+    decoder.parseData(record);
+    assert(completed == 3);
+    assert(decoder.pendingBytes() == 0);
+    std::printf("PASS: testPauseAtRecordBoundary\n");
+}
+
 void testCommandWithData() {
     std::vector<uint8_t> lastRawData;
     DecoderCallbacks cb;
@@ -686,6 +714,7 @@ void testWriteToDisplayStructuredFieldRemainsInDisplayData() {
 
 int main() {
     testReset();
+    testPauseAtRecordBoundary();
     testCommandWithData();
     testClearScreen();
     testInvalidVarLen();

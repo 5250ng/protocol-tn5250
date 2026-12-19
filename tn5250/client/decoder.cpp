@@ -32,7 +32,7 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
     m_buffer.insert(m_buffer.end(), data.begin(), data.end());
 
     using namespace tn5250::protocol;
-    while (true) {
+    while (!m_inputPaused) {
         if (static_cast<int>(m_buffer.size()) < GDS_MIN_RECORD_LEN) break;
 
         const uint8_t b0 = m_buffer[0];
@@ -443,6 +443,10 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
     }
 }
 
-void Decoder::reset() { m_state = ParserState::WaitingForCommand; }
+void Decoder::reset() {
+    m_state = ParserState::WaitingForCommand;
+    m_buffer.clear();
+    m_inputPaused = false;
+}
 
 } // namespace tn5250::client
