@@ -127,23 +127,22 @@ void Decoder::parseData(const std::vector<uint8_t> &data) {
                         i = j; continue;
                     }
                     if (cc == CC_ROLL) {
-                        if (i + 3 < static_cast<int>(payload.size())) {
-                            uint8_t ctrl1 = payload[i + 2];
-                            uint8_t ctrl2 = payload[i + 3];
-                            bool up = (ctrl1 & 0x80) != 0;
-                            uint8_t lineCount = ctrl2 & 0x1F;
-                            uint8_t topRow = 0, botRow = 0;
-                            if (i + 5 < static_cast<int>(payload.size())) {
-                                topRow = payload[i + 4] - 1;
-                                botRow = payload[i + 5] - 1;
-                                i += 6;
-                            } else {
-                                i += 4;
-                            }
-                            if (m_callbacks.onRoll) m_callbacks.onRoll(topRow, botRow, lineCount, up);
-                        } else {
-                            i += 4;
+                        if (i + 4 >= static_cast<int>(payload.size())) {
+                            if (m_callbacks.onParseError)
+                                m_callbacks.onParseError("TN5250: missing Roll operands");
+                            break;
                         }
+                        const uint8_t direction = payload[i + 2];
+                        const uint8_t topRow = payload[i + 3];
+                        const uint8_t bottomRow = payload[i + 4];
+                        if (topRow == 0 || bottomRow < topRow) {
+                            if (m_callbacks.onParseError)
+                                m_callbacks.onParseError("TN5250: invalid Roll row range");
+                        } else if (m_callbacks.onRoll) {
+                            m_callbacks.onRoll(topRow - 1, bottomRow - 1, direction & 0x1F,
+                                               (direction & 0x80) == 0);
+                        }
+                        i += 5;
                         continue;
                     }
                     if (cc == CC_WRITE_ERROR_CODE_TO_WINDOW) {
