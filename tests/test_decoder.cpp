@@ -744,6 +744,25 @@ void testWriteToDisplayStructuredFieldRemainsInDisplayData() {
     std::printf("PASS: testWriteToDisplayStructuredFieldRemainsInDisplayData\n");
 }
 
+void testTransparentDataPreservesEmbeddedOrders() {
+    std::vector<uint8_t> display;
+    int errors = 0;
+    DecoderCallbacks cb;
+    cb.onRawScreenData = [&](const std::vector<uint8_t> &data) { display = data; };
+    cb.onParseError = [&](const std::string &) { ++errors; };
+    Decoder decoder(cb);
+
+    std::vector<uint8_t> expected = {0x10, 0x01, 0x04, 0x01, 0x04, 0x15, 0x42};
+    expected.resize(3 + 0x0104, 0x40);
+    expected.push_back(0xC3);
+    decoder.parseData(makeGDS(0x02, makeWTDPayload(expected)));
+    assert(display == expected && errors == 0);
+
+    decoder.parseData(makeGDS(0x02, makeWTDPayload({0xC2, 0x10, 0x00, 0x04, 0x04})));
+    assert((display == std::vector<uint8_t>{0xC2}));
+    assert(errors == 1);
+}
+
 int main() {
     testReset();
     testPauseAtRecordBoundary();
@@ -765,6 +784,7 @@ int main() {
     testWriteExtendedAttributeOperandsStayInDisplayData();
     testReadScreenWithExtendedAttributesSeesEarlierWrites();
     testWriteToDisplayStructuredFieldRemainsInDisplayData();
+    testTransparentDataPreservesEmbeddedOrders();
     testWsfLengthPrefixHonoursEmbeddedEsc();
     testUnknownEscCommandDoesNotLeakIntoRawData();
     testStrayBytesAreNotEmittedAsRawScreenData();
