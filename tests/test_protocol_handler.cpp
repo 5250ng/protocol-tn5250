@@ -66,6 +66,19 @@ void testUnescapedIacInsideRecordIsData() {
 }
 
 // Records are handed over whole at IAC EOR, even across reads.
+void testInterleavedNopDoesNotChangeRecord() {
+    Harness h(true);
+
+    // Split a NOP across reads, and include an escaped FF followed by F1
+    // in the same record. Only the undoubled pair is a command.
+    h.handler.onBytesReceived(fromHex("000E12A0000004000003C1FF"));
+    assert(h.received.empty());
+    h.handler.onBytesReceived(fromHex("F1FFFFF1C2FFF1FFEF"));
+    assert(h.received.size() == 1);
+    assert(h.received[0] == fromHex("000E12A0000004000003C1FFF1C2"));
+    std::printf("PASS: testInterleavedNopDoesNotChangeRecord\n");
+}
+
 void testRecordsDeliveredAtEor() {
     Harness h(true);
     h.handler.onBytesReceived(fromHex("000B12A0"));
@@ -188,6 +201,7 @@ void testSendHelpersRejectOversizedRecords() {
 int main() {
     testUnescapedIacBeforeDataByteIsData();
     testUnescapedIacInsideRecordIsData();
+    testInterleavedNopDoesNotChangeRecord();
     testRecordsDeliveredAtEor();
     testGdsLengthRepairedAtEor();
     testNopBetweenRecordsIsCommand();

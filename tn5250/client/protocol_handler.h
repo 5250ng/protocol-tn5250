@@ -100,6 +100,7 @@ class ProtocolHandler {
     // Application bytes of the current record, held until IAC EOR once EOR
     // is negotiated so each record reaches the decoder whole.
     std::vector<uint8_t> m_recordBuffer;
+    std::vector<std::size_t> m_recordNops;
 
     bool m_inSubnegotiation;
     telnet::TelnetOption m_currentSubnegotiation;
