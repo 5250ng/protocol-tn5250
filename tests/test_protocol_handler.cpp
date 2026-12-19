@@ -198,8 +198,40 @@ void testSendHelpersRejectOversizedRecords() {
     assert(sent[0].back() == 0xEF);
 }
 
+void testDoubledIacRemainsInSubnegotiation() {
+    ProtocolHandler::Config config;
+    config.username = "USER";
+    config.password = "PASSWORD";
+    std::vector<uint8_t> data;
+    std::vector<std::vector<uint8_t>> sent;
+    ProtocolHandler::Callbacks cb;
+    cb.onDataReceived = [&](const std::vector<uint8_t> &bytes) {
+        data.insert(data.end(), bytes.begin(), bytes.end());
+    };
+    cb.onSendBytes = [&](const std::vector<uint8_t> &bytes) { sent.push_back(bytes); };
+    ProtocolHandler handler(config, cb);
+    handler.onBytesReceived(fromHex("FFFB00"));
+    handler.onBytesReceived(fromHex("FFFA1801FFF0"));
+    assert(handler.isHandshakeComplete());
+    sent.clear();
+
+    // NEW-ENVIRON SEND USERVAR IBMRSEED with an eight-byte binary seed.
+    // Split the doubled IAC over two reads.
+    handler.onBytesReceived(fromHex("FFFA27010349424D5253454544313233FF"));
+    assert(sent.empty() && data.empty());
+    handler.onBytesReceived(fromHex("FF35363738FFF0"));
+    assert(sent.size() == 1 && data.empty());
+    const std::string substitute = "IBMSUBSPW";
+    assert(std::search(sent[0].begin(), sent[0].end(), substitute.begin(), substitute.end())
+           != sent[0].end());
+
+    handler.onBytesReceived(fromHex("41FFFF42"));
+    assert(data == fromHex("41FF42"));
+}
+
 int main() {
     testUnescapedIacBeforeDataByteIsData();
+    testDoubledIacRemainsInSubnegotiation();
     testUnescapedIacInsideRecordIsData();
     testInterleavedNopDoesNotChangeRecord();
     testRecordsDeliveredAtEor();

@@ -110,7 +110,10 @@ void ProtocolHandler::processTelnetData(const std::vector<uint8_t> &data) {
             uint8_t next = m_receiveBuffer[i + 1];
 
             if (next == static_cast<uint8_t>(TelnetCommand::IAC)) {
-                appendData(0xFF);
+                if (m_inSubnegotiation)
+                    m_subnegotiationBuffer.push_back(byte);
+                else
+                    appendData(byte);
                 i += 2;
                 continue;
             }
