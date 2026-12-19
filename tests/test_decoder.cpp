@@ -245,6 +245,25 @@ void testStateTransitions() {
     std::printf("PASS: testStateTransitions\n");
 }
 
+void testRollLeavesFollowingCommandIntact() {
+    int rolls = 0, clears = 0, errors = 0;
+    DecoderCallbacks cb;
+    cb.onRoll = [&](uint8_t top, uint8_t bottom, uint8_t lines, bool up) {
+        assert(top == 4 && bottom == 9 && lines == 1 && up == (rolls == 1));
+        ++rolls;
+    };
+    cb.onClearScreen = [&] { ++clears; };
+    cb.onParseError = [&](const std::string &) { ++errors; };
+    Decoder decoder(cb);
+
+    decoder.parseData(makeGDS(0x03, {0x04, 0x23, 0x81, 5, 10, 0x04, 0x40}));
+    assert(rolls == 1 && clears == 1 && errors == 0);
+    decoder.parseData(makeGDS(0x03, {0x04, 0x23, 0x01, 5, 10}));
+    assert(rolls == 2 && clears == 1 && errors == 0);
+    decoder.parseData(makeGDS(0x03, {0x04, 0x23, 0x81, 5}));
+    assert(rolls == 2 && clears == 1 && errors == 1);
+}
+
 void testMultipleCommands() {
     int clearCount = 0;
     std::vector<uint8_t> lastRawData;
@@ -737,6 +756,7 @@ int main() {
     testTruncatedReadFieldsControlsAreRejected();
     testStateTransitions();
     testMultipleCommands();
+    testRollLeavesFollowingCommandIntact();
     testChainedWtdCallbacksPreserveOrder();
     testEmptyWtdFinishesBeforeTheNextWrite();
     testTrailingClearPreservesRecordCompletion();
