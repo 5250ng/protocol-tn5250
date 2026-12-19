@@ -101,6 +101,10 @@ class Decoder {
     explicit Decoder(const DecoderCallbacks &callbacks = {});
 
     void parseData(const std::vector<uint8_t> &data);
+    // Pause before the next GDS record. The current record still completes.
+    // After unpausing, call parseData (with empty data if needed) to drain.
+    void setInputPaused(bool paused) { m_inputPaused = paused; }
+    std::size_t pendingBytes() const { return m_buffer.size(); }
     void reset();
     ParserState state() const { return m_state; }
 
@@ -108,6 +112,7 @@ class Decoder {
 
   private:
     ParserState m_state;
+    bool m_inputPaused = false;
     std::vector<uint8_t> m_buffer;
     DecoderCallbacks m_callbacks;
 };
